@@ -1,0 +1,31 @@
+[project]
+name = "rag-ask-about-my-resume"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Daniel", email = "dk807@live.mdx.ac.uk" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "black>=26.10.1",
+    "isort>=9.0.2",
+    "langchain>=1.5.2",
+    "langchain-chroma>=1.2.0",
+    "langchain-groq>=1.2.1",
+    "langchain-ollama>=1.2.0",
+    "langchain-openai>=1.8.5",
+    "langchain-text-splitters>=1.2.0",
+    "langchain-unstructured>=1.0.1",
+    "langgraph>=1.2.25",
+    "pydantic>=2.14.4",
+    "python-dotenv>=1.2.4",
+    "unstructured>=0.27.39",
+]
+
+[project.scripts]
+rag-ask-about-my-resume = "rag_ask_about_my_resume:main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
