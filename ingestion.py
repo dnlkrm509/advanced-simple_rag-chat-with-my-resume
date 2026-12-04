@@ -1,4 +1,4 @@
-from typing import List, Dict, Any
+from typing import List
 from github import Github
 from langchain_core.documents import Document
 
@@ -66,7 +66,7 @@ IGNORED_DIRECTORIES = {
     "node_modules", "venv", ".venv",
     "__pycache__", ".git", "dist",
     "build", ".next", "coverage",
-    "target", "vendor"
+    "target", "vendor", ".env"
 }
 
 MAX_FILE_SIZE = 500_000
