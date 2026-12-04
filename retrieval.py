@@ -14,8 +14,8 @@ from langchain.agents import create_agent
 from graders import answer_grader, hallucination_grader
 
 
-RELEVANT_NUM = 3
-MAX_RETRIES = 2
+RELEVANT_NUM = 2
+MAX_RETRIES = 1
 
 # MODEL = "qwen3:8b" # ollama
 MODEL = "openai/gpt-oss-120b" # groq

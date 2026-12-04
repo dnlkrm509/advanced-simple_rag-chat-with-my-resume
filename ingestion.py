@@ -1,4 +1,5 @@
 from typing import List, Dict, Any
+from github import Github
 from langchain_core.documents import Document
 
 import ssl
@@ -13,7 +14,7 @@ from langchain_community.document_loaders import PyPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_chroma import Chroma
 from langchain_openai import OpenAIEmbeddings
-from langchain_tavily import TavilyMap, TavilyExtract
+
 
 from log import (
     Color,
@@ -45,86 +46,163 @@ vectorstore = Chroma(
     persist_directory=PERSIST_DIRECTORY,
 )
 
-tavily_map = TavilyMap(
-    max_depth=5,
-    max_breadth=40,
-    limit=1000,
-)
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
 
-tavily_extract = TavilyExtract()
+github = Github(GITHUB_TOKEN)
 
-GITHUB_URL = "https://github.com/dnlkrm509"
-PDF_PATH = "./Daniel Karimi CV.pdf"
+MAX_DEPTH = 5
+
+ALLOWED_EXTENSIONS = {
+    ".py", ".js", ".jsx", ".ts", ".tsx",
+    ".java", ".cpp", ".c", ".cs",
+    ".html", ".css", ".scss",
+    ".json", ".yaml", ".yml",
+    ".md", ".txt", ".sql",
+    ".sh", ".bash", ".ipynb",
+    ".xml", ".env.example"
+}
+
+IGNORED_DIRECTORIES = {
+    "node_modules", "venv", ".venv",
+    "__pycache__", ".git", "dist",
+    "build", ".next", "coverage",
+    "target", "vendor"
+}
+
+MAX_FILE_SIZE = 500_000
+
+GITHUB_URLs = [
+    "https://github.com/dnlkrm509/advanced-simple_rag-chat-with-my-resume",
+    "https://github.com/dnlkrm509/nodejs-advanced-rag-chat-with-my-resume",
+    "https://github.com/dnlkrm509/langgraph-course",
+    "https://github.com/dnlkrm509/langchain-agent-documentation-helper",
+    "https://github.com/dnlkrm509/langchain-course2",
+    "https://github.com/dnlkrm509/train_NLP_model_NodeJs",
+    "https://github.com/dnlkrm509/Local_Python_RAG_Semantic_Search_PDF_CSV_URL_Excel_AND_Node_Sentiment_Analysis",
+    "https://github.com/dnlkrm509/Advanced_Topics_in_Data_Science_and_AI",
+    "https://github.com/dnlkrm509/Client_Python_RAG_Semantic_Search_PDF_AND_Node_Sentiment_Analysis",
+    "https://github.com/dnlkrm509/Python_RAG_Semantic_Search_PDF",
+    "https://github.com/dnlkrm509/Testing_and_Verification",
+    "https://github.com/dnlkrm509/Node_does_Sentiment_Analysis",
+    "https://github.com/dnlkrm509/individual-project-library-management-system-server",
+    "https://github.com/dnlkrm509/individual-project-library-management-system-client",
+    "https://github.com/dnlkrm509/full-stack-after-school-classes-server",
+    "https://github.com/dnlkrm509/full-stack-after-school-classes-client",
+    "https://github.com/dnlkrm509/shop",
+    "https://github.com/dnlkrm509/serverless-websocket-dosplay-currency-real-time",
+    "https://github.com/dnlkrm509/Library-Management-System",
+    "https://github.com/dnlkrm509/Software-Engineering-Systems-Ltd",
+    "https://github.com/dnlkrm509/Operating-Systems-bank-algorithm-bash",
+    "https://github.com/dnlkrm509/Login",
+    "https://github.com/dnlkrm509/java-task2-ship-system",
+    "https://github.com/dnlkrm509/web-application-and-databases-part2",
+    "https://github.com/dnlkrm509/task1-NFL-superbowls",
+    "https://github.com/dnlkrm509/java-dice-game",
+    "https://github.com/dnlkrm509/game-website",
+    "https://github.com/dnlkrm509/caspian-treasure",
+    "https://github.com/dnlkrm509/caspian-treasure-server",
+    "https://github.com/dnlkrm509/task-manager",
+    "https://github.com/dnlkrm509/e-commerce",
+    "https://github.com/dnlkrm509/E-Commerce-sample"
+]
 
 
-def get_document_urls(url: str) -> List[str]:
-    """Find every page on my githup."""
-    site_map = tavily_map.invoke({"url": url})
+def collect_github_repository(
+    repo_url: str,
+    max_depth: int = MAX_DEPTH
+) -> List[Document]:
 
-    if not isinstance(site_map, dict):
-        log_error(f"TavilyMap returned unexpected response: {site_map}")
-        return []
-    urls = site_map.get("results", [])
-    log_success(f"Successfully mapped {len(urls)} URLs on GitHub.")
-    return urls
+    repo_name = repo_url.rstrip("/").split("/")[-1]
+    owner_name = repo_url.rstrip("/").split("/")[-2]
 
+    repo = github.get_repo(f"{owner_name}/{repo_name}")
 
-def chunk_urls(urls: List[str], batch_size: int = 30) -> List[Dict[str, Any]]:
-    """Split the urls into chunks for TavilyExtract."""
-    chunks = []
-    for i in range(0, len(urls), batch_size):
-        chunks.append(urls[i : i + batch_size])
-    return chunks
+    documents = []
 
+    def traverse(path="", depth=0):
+        if depth > max_depth:
+            return
 
-async def extract_batch(urls: List[str], batch_num: int) -> List[Dict[str, Any]]:
-    """Extract one batch of URLs with TavilyExtract."""
-    try:
-        log_info(f"TavilyExtract: Processing {batch_num} batch with {len(urls)} URLs")
-        response = await tavily_extract.ainvoke(input={"urls": urls})
-        results = response.get("results", [])
-        log_success(f"TavilyExtract: Completed batch {batch_num} - Extracted {len(results)} pages.")
-        return results
-    except Exception as e:
-        log_error(f"TavilyExtract: Failed to extract batch {batch_num} - Error {e}")
-        return []
+        try:
+            contents = repo.get_contents(path)
+        except Exception as e:
+            print(f"Error reading {path}: {e}")
+            return
 
+        for item in contents:
+            if item.type == "dir":
+                if item.name in IGNORED_DIRECTORIES:
+                    continue
 
-async def async_extract(url_batches: List[List[str]]) -> List[Document]:
-    """Extract all batches concurrently and turn each page into a LangChain Document."""
-    log_header("DOCUMENT EXTRACTION PHASE.")
-    log_info(
-        f"TavilyExtract: Starting concurrent extraction of {len(url_batches)} batches",
-        Color.DARKCYAN
+                if depth < max_depth:
+                    traverse(item.path, depth + 1)
+
+            elif item.type == "file":
+                extension = os.path.splitext(item.name)[1].lower()
+
+                if extension not in ALLOWED_EXTENSIONS:
+                    continue
+
+                if item.size > MAX_FILE_SIZE:
+                    continue
+
+                try:
+                    content = item.decoded_content.decode(
+                        "utf-8",
+                        errors="replace"
+                    )
+
+                    if not content.strip():
+                        continue
+
+                    documents.append(
+                        Document(
+                            page_content=content,
+                            metadata={
+                                "repository": repo.full_name,
+                                "repository_url": repo.html_url,
+                                "source": item.html_url,
+                                "file_path": item.path,
+                                "file_name": item.name,
+                                "extension": extension,
+                                "depth": depth,
+                                "branch": repo.default_branch
+                            }
+                        )
+                    )
+
+                except Exception as e:
+                    print(f"Error processing {item.path}: {e}")
+
+    traverse()
+
+    print(
+        f"{repo.full_name}: "
+        f"Collected {len(documents)} source files."
     )
-    tasks = [extract_batch(batch, i + 1) for i, batch in enumerate(url_batches)]
-    results = await asyncio.gather(*tasks, return_exceptions=True)
 
-    all_docs = []
-    failed_batches = 0
+    return documents
 
-    for batch_num, batch_results in enumerate(results, start=1):
-        if isinstance(batch_results, Exception):
-            log_error(f"TavilyExtract: Failed to extract batch {batch_num} - {batch_results}")
-            failed_batches += 1
-            continue
-        for result in batch_results:
-            if not result.get("raw_content"):
-                log_warning(
-                    f"TavilyExtract: Skipping {result.get('url')} - No content"
-                )
-                continue
 
-            all_docs.append(
-                Document(
-                    page_content = result.get("raw_content"),
-                    metadata = {"source": result.get("url")}
-                )
-            )
-    log_success(f"TavilyExtract: Completed {len(all_docs)} documents")
-    if failed_batches > 0:
-        log_warning(f"TavilyExtract: Failed to extract {failed_batches} batches")
-    return all_docs
+def collect_all_repositories(
+    repository_urls: List[str]
+) -> List[Document]:
+
+    all_documents = []
+
+    for repo_url in repository_urls:
+
+        try:
+            documents = collect_github_repository(repo_url)
+            all_documents.extend(documents)
+
+        except Exception as e:
+            print(f"Repository failed: {repo_url}: {e}")
+
+    return all_documents
+
+
+PDF_PATH = "./Daniel Karimi CV.pdf"
 
 
 async def index_documents(docs: List[Document], batch_size: int = 20) -> None:
@@ -158,35 +236,58 @@ async def index_documents(docs: List[Document], batch_size: int = 20) -> None:
 
 
 
+
 async def main():
-    log_header("__________INGESTION DOCUMENTS INTO VECTORSTORE__________")
-    log_info(f"TavilyMap: Map the website structure and return the urls")
-    urls = get_document_urls(GITHUB_URL)
-    url_batches = chunk_urls(urls, batch_size=25)
-    docs = await async_extract(url_batches)
 
-    log_info(f"PyPDFLoader: Extract all pages from PDF file.", Color.DARKCYAN)
+    log_header("__________REPOSITORY INGESTION__________")
+
+    # 1. Collect source code from GitHub
+    log_info("Collecting GitHub source code...")
+
+    code_documents = await asyncio.to_thread(
+        collect_all_repositories,
+        GITHUB_URLs
+    )
+
+    # 2. Collect PDF
+    log_info("Loading CV PDF...")
+
     loader = PyPDFLoader(PDF_PATH)
-    documents = loader.load()
-    log_success(f"Successfully loaded {len(documents)} pages from PDF file.")
+    pdf_documents = loader.load()
 
-    all_docs = docs + documents
+    # 3. Combine documents
+    all_docs = code_documents + pdf_documents
 
-    log_info(
-        f"Text Splitter: Split {len(all_docs)} documents with 4000 chunk_size and 200 chunk_overlap.",
+    # 4. Split documents
+    code_splitter = RecursiveCharacterTextSplitter(
+        chunk_size=2000,
+        chunk_overlap=300,
+        separators=[
+            "\nclass ",
+            "\ndef ",
+            "\nasync def ",
+            "\nfunction ",
+            "\nexport ",
+            "\n\n",
+            "\n",
+            " ",
+            ""
+        ],
+        keep_separator=True
     )
 
-    text_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=4000,
-        chunk_overlap=200
+    splitted_docs = code_splitter.split_documents(all_docs)
+
+    log_success(
+        f"Created {len(splitted_docs)} chunks."
     )
-    splitted_docs = text_splitter.split_documents(all_docs)
-    log_success(f"Successfully split {len(splitted_docs)} documents.")
+
+    # 5. Index into Chroma
     await index_documents(splitted_docs)
 
-    log_success("Documentation ingestion pipeline finished successfully!")
+    log_success("Repository ingestion completed!")
     log_info("Summary:", Color.BOLD)
-    log_info(f"    + URLs: {len(urls)}")
+    log_info(f"    + URLs: {len(GITHUB_URLs)}")
     log_info(f"    + Documents extracted: {len(all_docs)}")
     log_info(f"    + Chunks create: {len(splitted_docs)}")
 
