@@ -7,7 +7,7 @@ from langchain.chat_models import init_chat_model
 ### Provider compatibility
 ## Provider
 #
-# 1. Groq (gpt-oss-120b)
+# 1. Groq (gpt-oss-20b)
 # Structured output: Yes
 # Recommended method: json_schema
 #
@@ -26,7 +26,7 @@ from langchain.chat_models import init_chat_model
 
 
 MODEL_PROVIDER = "groq"
-MODEL = "openai/gpt-oss-120b" # groq
+MODEL = "openai/gpt-oss-20b" # groq
 
 
 # MODEL_PROVIDER = "openai"
@@ -45,6 +45,11 @@ class GradeHallucination(BaseModel):
         )
     )
 
+
+# Use the same model as your agent
+structured_llm_hallucination = llm.with_structured_output(
+    GradeHallucination
+)
 
 hallucination_system = """
 You are a hallucination grader.
@@ -77,12 +82,6 @@ hallucination_prompt = ChatPromptTemplate.from_messages([
     )
 ])
 
-# Use the same model as your agent
-structured_llm_hallucination = llm.with_structured_output(
-    GradeHallucination,
-    method="json_schema",
-    strict=True
-)
 
 
 hallucination_grader = (
@@ -104,9 +103,7 @@ class GradeAnswer(BaseModel):
 
 
 structured_llm_answer = llm.with_structured_output(
-    GradeAnswer,
-    method="json_schema",
-    strict=True
+    GradeAnswer
 )
 
 
