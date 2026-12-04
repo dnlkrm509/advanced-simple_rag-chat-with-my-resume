@@ -3,6 +3,23 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain.chat_models import init_chat_model
 
 
+#### You may need to change the structured-output method depending on the provider.
+### Provider compatibility
+## Provider
+#
+# 1. Groq (gpt-oss-120b)
+# Structured output: Yes
+# Recommended method: json_schema
+#
+# 2. OpenAI
+# Structured output: Yes, for supported models
+# Recommended method: json_schema
+#
+# 3. Ollama
+# Structured output: Depends on model and integration
+# Recommended method: Test json_schema or function_calling
+
+
 
 # MODEL_PROVIDER = "ollama"
 # MODEL = "qwen3:8b" # ollama
