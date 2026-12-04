@@ -52,6 +52,7 @@ with st.sidebar:
     if st.button("Clear Chat", use_container_width=True):
 
         clear_history(st.session_state.thread_id)
+        st.session_state.pop("chats", None)
         st.session_state.thread_id = str(uuid.uuid4())
         st.session_state.chats = [
             {
