@@ -82,7 +82,7 @@ if "chats" not in st.session_state:
 
 with st.sidebar:
     st.subheader("Conversation")
-    if st.button("Clear Chat", use_container_width=True):
+    if st.button("Clear Chat", width="stretch"):
         clear_history(st.session_state.thread_id)
         st.session_state.thread_id = str(uuid.uuid4())
 
@@ -109,7 +109,7 @@ with st.sidebar:
         st.image(
             str(GRAPH_PATH),
             caption="LangGraph RAG Workflow",
-            use_container_width=True
+            width="stretch"
         )
     else:
         st.warning("Graph visualization not found.")
@@ -156,7 +156,7 @@ with st.sidebar:
                 data=pdf.read(),
                 file_name=PDF_PATH.name,
                 mime="application/pdf",
-                use_container_width=True
+                width="stretch"
             )
     else:
         st.error("Resume PDF is currently unavailable.")
