@@ -4,6 +4,7 @@ from langchain.chat_models import init_chat_model
 # MODEL = "qwen3:8b" # ollama
 MODEL = "openai/gpt-oss-120b" # groq
 # MODEL = "gpt-6.2-sol" # openai
+# MODEL = "models/gemini-4-hydrogen"  # google_genai
 
 llm = init_chat_model(model=MODEL, model_provider="groq", max_tokens=1024)
 

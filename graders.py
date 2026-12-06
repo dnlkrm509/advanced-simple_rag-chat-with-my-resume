@@ -35,7 +35,10 @@ MODEL = "qwen/qwen3.8-27b" # groq
 # MODEL_PROVIDER = "openai"
 # MODEL = "gpt-6.2-sol" # openai
 
-llm = init_chat_model(model=MODEL, model_provider=MODEL_PROVIDER, max_tokens=128)
+# MODEL_PROVIDER = "google_genai"
+# MODEL = "models/gemini-3.5-flash-lite"  # google_genai
+
+llm = init_chat_model(model=MODEL, model_provider=MODEL_PROVIDER, max_tokens=256)
 
 
 class GradeHallucination(BaseModel):
@@ -51,7 +54,8 @@ class GradeHallucination(BaseModel):
 
 # Use the same model as your agent
 structured_llm_hallucination = llm.with_structured_output(
-    GradeHallucination
+    GradeHallucination,
+    # method="json_schema"
 )
 
 hallucination_system = """
@@ -111,7 +115,8 @@ class GradeAnswer(BaseModel):
 
 
 structured_llm_answer = llm.with_structured_output(
-    GradeAnswer
+    GradeAnswer,
+    # method="json_schema"
 )
 
 

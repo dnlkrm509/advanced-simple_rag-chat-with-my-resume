@@ -7,6 +7,8 @@ from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 
 load_dotenv()
 
+from google import genai
+
 from langchain_openai import OpenAIEmbeddings
 from langchain.chat_models import init_chat_model
 from langchain.tools import tool
@@ -27,6 +29,7 @@ MAX_RETRIES = 1
 # MODEL = "qwen3:8b" # ollama
 MODEL = "openai/gpt-oss-120b" # groq
 # MODEL = "gpt-6.2-sol" # openai
+# MODEL = "models/gemini-4-hydrogen"  # google_genai
 
 PERSIST_DIRECTORY = "./.chroma"
 COLLECTION_NAME = "rag-chroma"
