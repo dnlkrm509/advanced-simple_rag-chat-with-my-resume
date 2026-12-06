@@ -26,7 +26,7 @@ from langchain.chat_models import init_chat_model
 
 
 MODEL_PROVIDER = "groq"
-MODEL = "openai/gpt-oss-20b" # groq
+MODEL = "qwen/qwen3.8-27b" # groq
 
 
 # MODEL_PROVIDER = "openai"
