@@ -1,3 +1,4 @@
+import time
 from datetime import datetime
 from typing import Any, Dict
 from dotenv import load_dotenv
@@ -12,7 +13,11 @@ from langchain.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 from langchain.agents import create_agent
 from graders import answer_grader, hallucination_grader
+from pathlib import Path
 
+
+BASE_DIR = Path(__file__).resolve().parent
+GRAPH_PATH = BASE_DIR / "graph.png"
 
 RELEVANT_NUM = 2
 MAX_RETRIES = 1
@@ -101,6 +106,11 @@ agent = create_agent(
     system_prompt=system_prompt,
     checkpointer=checkpointer,
 )
+
+graph = agent.get_graph()
+png_data = graph.draw_mermaid_png()
+GRAPH_PATH.write_bytes(png_data)
+print(f"Graph saved to: {GRAPH_PATH}")
 
 def clear_history(thread_id: str):
     """Clear conversation history for a thread."""
@@ -208,8 +218,28 @@ def invoke_agent(
 
 
 
-def run_llm(query: str, thread_id: str) -> Dict[str, Any]:
-    print("\n-- START RAG PIPELINE --")
+def run_llm(query: str, thread_id: str, progress_callback=None) -> Dict[str, Any]:
+    pipeline_start = time.perf_counter()
+
+    timings = {}
+
+    def update_progress(message: str):
+        if progress_callback:
+            progress_callback(message)
+        else:
+            print(message)
+
+    def record_time(stage: str, start: float):
+        elapsed = time.perf_counter() - start
+        timings[stage] = elapsed
+
+        update_progress(
+            f"{stage}: {elapsed:.2f} seconds"
+        )
+
+        return elapsed
+
+    update_progress("\n-- START RAG PIPELINE --")
 
     config = {
         "configurable": {
@@ -225,23 +255,54 @@ def run_llm(query: str, thread_id: str) -> Dict[str, Any]:
         previous_state.values.get("messages", [])
     )
 
-    print("-- RUN AGENT --")
+    update_progress("-- RUN AGENT --")
+    agent_start = time.perf_counter()
 
-    response = agent.invoke(
-        {
-            "messages": [
-                HumanMessage(
-                    content=f"""
+    retrieval_start = None
+    retrieval_elapsed = 0
+    response = None
+
+    for chunk in agent.stream(
+            {
+                "messages": [
+                    HumanMessage(
+                        content=f"""
                     Current date: {current}
 
                     User question:
                     {query}
                     """
-                )
-            ]
-        },
-        config=config
-    )
+                    )
+                ]
+            },
+            config=config,
+            stream_mode="updates"
+    ):
+        for node, update in chunk.items():
+            if node == "model":
+                update_progress("AI agent is processing the question...")
+
+                messages = update.get("messages", [])
+
+                for message in messages:
+                    if getattr(message, "tool_calls", None):
+                        retrieval_start = time.perf_counter()
+                        update_progress("Searching relevant resume and GitHub documents...")
+
+            elif node == "tools":
+                if retrieval_start is not None:
+                    retrieval_elapsed += (
+                            time.perf_counter() - retrieval_start
+                    )
+                    retrieval_start = None
+                update_progress("Documents successfully retrieved.")
+
+
+
+    record_time("Agent execution", agent_start)
+    response = agent.get_state(config).values
+    timings["Document retrieval"] = retrieval_elapsed
+
 
     # Only inspect messages belonging to the current turn.
     current_messages = response["messages"][previous_count:]
@@ -258,7 +319,7 @@ def run_llm(query: str, thread_id: str) -> Dict[str, Any]:
     )
 
     if not was_retrieval_used:
-        print("-- GENERAL CONVERSATION: SKIP GRADERS --")
+        update_progress("-- GENERAL CONVERSATION: SKIP GRADERS --")
 
         return {
             "answer": answer,
@@ -268,7 +329,7 @@ def run_llm(query: str, thread_id: str) -> Dict[str, Any]:
         }
 
     if not documents:
-        print("-- NO DOCUMENTS RETRIEVED --")
+        update_progress("-- NO DOCUMENTS RETRIEVED --")
 
         return {
             "answer": (
@@ -284,9 +345,11 @@ def run_llm(query: str, thread_id: str) -> Dict[str, Any]:
 
     # VALIDATION LOOP
     for attempt in range(MAX_RETRIES + 1):
-        print(f"\n-- VALIDATION ATTEMPT {attempt + 1} --")
+        update_progress(f"\n-- VALIDATION ATTEMPT {attempt + 1} --")
 
-        print("-- CHECK HALLUCINATIONS --")
+        update_progress("-- CHECK HALLUCINATIONS --")
+
+        hallucination_start = time.perf_counter()
 
         hallucination_score = hallucination_grader.invoke(
             {
@@ -295,9 +358,13 @@ def run_llm(query: str, thread_id: str) -> Dict[str, Any]:
             }
         )
 
-        print(
-            "-- HALLUCINATION SCORE:",
-            hallucination_score.binary_score
+        record_time(
+            "Hallucination grading",
+            hallucination_start
+        )
+
+        update_progress(
+            f"-- HALLUCINATION SCORE: {hallucination_score.binary_score} --"
         )
 
         if not hallucination_score.binary_score:
@@ -310,7 +377,9 @@ def run_llm(query: str, thread_id: str) -> Dict[str, Any]:
             """
 
         else:
-            print("-- CHECK ANSWER RELEVANCE --")
+            update_progress("-- CHECK ANSWER RELEVANCE --")
+
+            relevance_start = time.perf_counter()
 
             answer_score = answer_grader.invoke(
                 {
@@ -319,19 +388,27 @@ def run_llm(query: str, thread_id: str) -> Dict[str, Any]:
                 }
             )
 
-            print(
-                "-- ANSWER SCORE:",
-                answer_score.binary_score
+            record_time(
+                "Answer relevance grading",
+                relevance_start
+            )
+
+            update_progress(
+                f"-- ANSWER SCORE: {answer_score.binary_score} --"
             )
 
             if answer_score.binary_score:
-                print("-- VALIDATION SUCCESS --")
+                update_progress("-- VALIDATION SUCCESS --")
+
+                total_time = time.perf_counter() - pipeline_start
 
                 return {
                     "answer": answer,
                     "context": documents,
                     "grounded": True,
-                    "retries": attempt
+                    "retries": attempt,
+                    "timings": timings,
+                    "total_time": total_time
                 }
 
             feedback = """
@@ -344,8 +421,9 @@ def run_llm(query: str, thread_id: str) -> Dict[str, Any]:
 
         # CONDITIONAL REGENERATION
         if attempt < MAX_RETRIES:
-            print("-- REGENERATE ANSWER --")
+            update_progress("-- VALIDATION FAILED. REGENERATING ANSWER... --")
 
+            regeneration_start = time.perf_counter()
             response = agent.invoke(
                 {
                     "messages": [
@@ -368,9 +446,13 @@ def run_llm(query: str, thread_id: str) -> Dict[str, Any]:
                 config=config
             )
 
+            record_time(
+                "Answer regeneration",
+                regeneration_start
+            )
             answer = get_final_answer(response["messages"])
 
-    print("-- MAXIMUM RETRIES REACHED --")
+    update_progress("-- MAXIMUM RETRIES REACHED --")
 
     return {
         "answer": (
@@ -384,7 +466,9 @@ def run_llm(query: str, thread_id: str) -> Dict[str, Any]:
 
 
 
+
 if __name__ == "__main__":
+
     result = run_llm(
         query="What AI project has been carried out?",
         thread_id="user123"
@@ -402,8 +486,9 @@ if __name__ == "__main__":
     print("\nSOURCES:")
 
     for doc in result["context"]:
-        print(
-            "\nSource:",
-            doc.metadata.get("source", "Unknown")
-        )
-        print("\nContent:", doc.page_content)
+
+        metadata = get_doc_metadata(doc)
+        content = get_doc_content(doc)
+
+        print("\nSource:", metadata.get("source", "Unknown"))
+        print("\nContent:", content)

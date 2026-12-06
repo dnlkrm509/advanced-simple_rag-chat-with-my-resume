@@ -4,7 +4,7 @@ import uuid
 
 from pathlib import Path
 
-from retrieval import run_llm, clear_history
+from retrieval import run_llm, clear_history, get_doc_metadata
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -14,12 +14,9 @@ PDF_PATH = BASE_DIR / "Daniel Karimi CV.pdf"
 
 def _format_sources(context_docs: List[Any]) -> List[str]:
     sources = []
-    for doc in context_docs:
-        if isinstance(doc, dict):
-            metadata = doc.get("metadata", {}) or {}
-        else:
-            metadata = getattr(doc, "metadata", {}) or {}
 
+    for doc in context_docs:
+        metadata = get_doc_metadata(doc)
         source = str(metadata.get("source", "Unknown"))
 
         if source not in sources:
@@ -104,8 +101,22 @@ with st.sidebar:
         st.rerun()
     st.divider()
 
-    st.subheader("Connect")
 
+    st.subheader("RAG Architecture")
+    GRAPH_PATH = BASE_DIR / "graph.png"
+
+    if GRAPH_PATH.exists():
+        st.image(
+            str(GRAPH_PATH),
+            caption="LangGraph RAG Workflow",
+            use_container_width=True
+        )
+    else:
+        st.warning("Graph visualization not found.")
+    st.divider()
+
+
+    st.subheader("Connect")
     st.markdown("""
     <style>
     .full-width-link {
@@ -135,8 +146,8 @@ with st.sidebar:
        Email Me ✉
     </a>
     """, unsafe_allow_html=True)
-
     st.divider()
+
 
     if PDF_PATH.exists():
         with open(PDF_PATH, "rb") as pdf:
@@ -189,11 +200,31 @@ if prompt:
     # Generate assistant response.
     with st.chat_message("assistant"):
         try:
-            with st.spinner("Retrieving documents, generating and validating answer..."):
-                response: Dict[str, Any] = run_llm(
+            with st.status(
+                    "Running RAG pipeline...",
+                    expanded=True
+            ) as status:
+                progress_container = st.container()
+
+
+                def show_progress(message):
+                    progress_container.write(f"⏳ {message}")
+
+
+                response = run_llm(
                     prompt,
-                    thread_id=st.session_state.thread_id
+                    thread_id=st.session_state.thread_id,
+                    progress_callback=show_progress
                 )
+
+                status.update(
+                    label="RAG pipeline completed!",
+                    state="complete",
+                    expanded=False
+                )
+
+            timings = response.get("timings", {})
+            total_time = response.get("total_time", 0)
 
             answer = (
                 str(response.get("answer", "")).strip()
@@ -206,6 +237,22 @@ if prompt:
 
             grounded = response.get("grounded")
             retries = response.get("retries", 0)
+
+
+            with st.expander("Performance Metrics"):
+                st.metric(
+                    "Total execution time",
+                    f"{total_time:.2f} seconds"
+                )
+
+                for stage, elapsed in timings.items():
+                    st.write(f"**{stage}**")
+
+                    st.progress(
+                        min(elapsed / max(total_time, 0.001), 1.0)
+                    )
+
+                    st.caption(f"{elapsed:.2f} seconds")
 
             st.markdown(answer)
 
