@@ -13,13 +13,15 @@ from langchain.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 from langchain.agents import create_agent
 from graders import answer_grader, hallucination_grader
+from regeneration import regeneration_chain
+
 from pathlib import Path
 
 
 BASE_DIR = Path(__file__).resolve().parent
 GRAPH_PATH = BASE_DIR / "graph.png"
 
-RELEVANT_NUM = 2
+RELEVANT_NUM = 3
 MAX_RETRIES = 1
 
 # MODEL = "qwen3:8b" # ollama
@@ -49,7 +51,12 @@ llm = init_chat_model(model=MODEL, model_provider="groq", max_tokens=1024)
 def context_retrieval(query: str):
     """Retrieve relevant documents and serialize them before passing to the agent."""
     retriever = vectorstore.as_retriever(
-        search_kwargs={"k": RELEVANT_NUM}
+        search_type="mmr",
+        search_kwargs={
+            "k": RELEVANT_NUM,
+            "fetch_k": 15,
+            "lambda_mult": 0.7
+        }
     )
 
     docs = retriever.invoke(query)
@@ -205,17 +212,6 @@ def get_retrieved_documents(messages):
             documents.extend(message.artifact)
 
     return documents
-
-
-def invoke_agent(
-    messages,
-    config,
-):
-    return agent.invoke(
-        {"messages": messages},
-        config=config
-    )
-
 
 
 def run_llm(query: str, thread_id: str, progress_callback=None) -> Dict[str, Any]:
@@ -424,35 +420,24 @@ def run_llm(query: str, thread_id: str, progress_callback=None) -> Dict[str, Any
             update_progress("-- VALIDATION FAILED. REGENERATING ANSWER... --")
 
             regeneration_start = time.perf_counter()
-            response = agent.invoke(
-                {
-                    "messages": [
-                        HumanMessage(
-                            content=f"""
-                            Original question:
-                            {query}
+            response = regeneration_chain.invoke({
+                "question": query,
+                "previous_answer": answer,
+                "feedback": feedback,
+                "documents": formatted_documents
+            })
 
-                            Validation feedback:
-                            {feedback}
-
-                            Retrieved documents:
-                            {formatted_documents}
-
-                            Generate a corrected answer.
-                            """
-                        )
-                    ]
-                },
-                config=config
-            )
 
             record_time(
                 "Answer regeneration",
                 regeneration_start
             )
-            answer = get_final_answer(response["messages"])
+
+            answer = extract_text(response)
 
     update_progress("-- MAXIMUM RETRIES REACHED --")
+
+    total_time = time.perf_counter() - pipeline_start
 
     return {
         "answer": (
@@ -461,7 +446,9 @@ def run_llm(query: str, thread_id: str, progress_callback=None) -> Dict[str, Any
         ),
         "context": documents,
         "grounded": False,
-        "retries": MAX_RETRIES
+        "retries": MAX_RETRIES,
+        "timings": timings,
+        "total_time": total_time
     }
 
 

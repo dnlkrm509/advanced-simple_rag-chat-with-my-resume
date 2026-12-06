@@ -2,6 +2,9 @@ from pydantic import BaseModel, Field, ConfigDict
 from langchain_core.prompts import ChatPromptTemplate
 from langchain.chat_models import init_chat_model
 
+# Use a separate model for structured-output grading.
+# This model must support the required structured-output method.
+
 
 #### You may need to change the structured-output method depending on the provider.
 ### Provider compatibility
@@ -32,7 +35,7 @@ MODEL = "qwen/qwen3.8-27b" # groq
 # MODEL_PROVIDER = "openai"
 # MODEL = "gpt-6.2-sol" # openai
 
-llm = init_chat_model(model=MODEL, model_provider=MODEL_PROVIDER, max_tokens=1024)
+llm = init_chat_model(model=MODEL, model_provider=MODEL_PROVIDER, max_tokens=128)
 
 
 class GradeHallucination(BaseModel):
@@ -96,9 +99,14 @@ class GradeAnswer(BaseModel):
 
     binary_score: bool = Field(
         description=(
-            "True if the answer adequately addresses "
-            "the user's question. False otherwise."
+            "True if the answer directly and adequately "
+            "addresses the question, including when it "
+            "appropriately explains insufficient evidence."
         )
+    )
+
+    reason: str = Field(
+        description="Explain why the answer passed or failed."
     )
 
 
@@ -110,15 +118,28 @@ structured_llm_answer = llm.with_structured_output(
 answer_system = """
 You are an answer quality grader.
 
-Your task is to determine whether the generated answer
-adequately addresses the user's question.
+Evaluate whether the generated answer adequately
+addresses the user's question.
 
 Rules:
 
-1. Check whether the answer directly addresses the question.
-2. Check whether the answer provides sufficient information.
-3. Return True if the answer adequately resolves the question.
-4. Return False otherwise.
+1. The answer must directly address the question.
+
+2. An answer does not need to include every detail
+   to be considered relevant.
+
+3. If the retrieved documents do not contain enough
+   information, an explicit explanation of this
+   limitation is a valid answer.
+
+4. Do not penalise an answer for refusing to invent
+   information.
+
+5. Do not require information that the user did
+   not ask for.
+
+6. Return True when the answer adequately addresses
+   the question.
 """
 
 answer_prompt = ChatPromptTemplate.from_messages([
