@@ -2,7 +2,13 @@ from typing import List, Dict, Any
 import streamlit as st
 import uuid
 
+from pathlib import Path
+
 from retrieval import run_llm, clear_history
+
+
+BASE_DIR = Path(__file__).resolve().parent
+PDF_PATH = BASE_DIR / "Daniel Karimi CV.pdf"
 
 
 
@@ -23,9 +29,39 @@ def _format_sources(context_docs: List[Any]) -> List[str]:
 
 
 
+
 st.set_page_config(page_title="Chat With Resume", layout="centered")
+
 st.title("Chat With Resume")
-st.caption("Ask questions about Daniel's resume and GitHub projects.")
+
+st.subheader("AI Application Developer | Python · RAG · AWS · Full Stack")
+
+st.markdown("""
+I'm a developer focused on building **AI-powered applications using Python**,
+with experience in Retrieval-Augmented Generation (RAG), AWS, and full-stack
+web development.
+
+---
+
+**Technical Skills**
+
+- **AI & Machine Learning:** Python, RAG applications, NLP, machine learning, Google Colab.
+- **Cloud & Backend:** AWS, Node.js.
+- **Frontend & Database:** HTML, CSS, JavaScript, MongoDB.
+
+**Projects & Experience**
+
+- **32 GitHub repositories** showcasing advanced projects across AI, machine learning, backend development, and full-stack applications.
+- **Agentic RAG Resume Chatbot:** Retrieves information from my resume PDF and all 32 GitHub repositories, including individual file contents.
+- **Multi-stage AI Validation:** Generated answers undergo two evaluation stages: hallucination detection (factual grounding) and question relevance. Failed evaluations trigger regeneration, with up to two retries.
+- **Machine Learning & NLP:** Developed and trained machine learning and NLP models using both Python and Node.js, working with Google Colab and VS Code.
+
+---
+
+**Explore My Experience**
+
+Ask questions about my technical skills, projects, technologies, development experience, and GitHub repositories. The chatbot retrieves relevant information to provide answers grounded in my actual work.
+""")
 
 
 if "thread_id" not in st.session_state:
@@ -50,10 +86,9 @@ if "chats" not in st.session_state:
 with st.sidebar:
     st.subheader("Conversation")
     if st.button("Clear Chat", use_container_width=True):
-
         clear_history(st.session_state.thread_id)
-        st.session_state.pop("chats", None)
         st.session_state.thread_id = str(uuid.uuid4())
+
         st.session_state.chats = [
             {
                 "role": "assistant",
@@ -65,7 +100,55 @@ with st.sidebar:
                 "retries": 0
             }
         ]
+
         st.rerun()
+    st.divider()
+
+    st.subheader("Connect")
+
+    st.markdown("""
+    <style>
+    .full-width-link {
+        display: block;
+        width: 100%;
+        padding: 10px 12px;
+        border-radius: 6px;
+        text-decoration: none !important;
+        color: inherit !important;
+        transition: background-color 0.2s ease, padding-left 0.2s ease;
+    }
+
+    .full-width-link:hover {
+        background-color: rgba(128, 128, 128, 0.18);
+        padding-left: 18px;
+    }
+    </style>
+
+    <a class="full-width-link"
+       href="https://github.com/dnlkrm509"
+       target="_blank">
+       GitHub ↗
+    </a>
+
+    <a class="full-width-link"
+       href="mailto:danialkarimi109@gmail.com">
+       Email Me ✉
+    </a>
+    """, unsafe_allow_html=True)
+
+    st.divider()
+
+    if PDF_PATH.exists():
+        with open(PDF_PATH, "rb") as pdf:
+            st.download_button(
+                label="Download Resume",
+                data=pdf.read(),
+                file_name=PDF_PATH.name,
+                mime="application/pdf",
+                use_container_width=True
+            )
+    else:
+        st.error("Resume PDF is currently unavailable.")
 
 
 for chat in st.session_state.chats:
@@ -102,6 +185,7 @@ if prompt:
     with st.chat_message("user"):
         st.markdown(prompt)
 
+
     # Generate assistant response.
     with st.chat_message("assistant"):
         try:
@@ -121,7 +205,6 @@ if prompt:
             )
 
             grounded = response.get("grounded")
-
             retries = response.get("retries", 0)
 
             st.markdown(answer)
@@ -134,6 +217,10 @@ if prompt:
 
             if grounded is True:
                 st.success(f"Answer validated | Retries: {retries}")
+
+                with st.expander("AI Validation Details"):
+                    st.write("Hallucination detection: Passed")
+                    st.write("Question relevance: Passed")
 
             elif grounded is False:
                 st.warning("The answer could not pass validation.")
@@ -148,6 +235,8 @@ if prompt:
                 }
             )
 
-        except Exception as e:
-            st.error("Failed to generate a response.")
-            st.exception(e)
+        except Exception:
+            st.error(
+                "Something went wrong while generating your answer. "
+                "Please try again."
+            )
