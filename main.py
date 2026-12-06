@@ -282,8 +282,9 @@ if prompt:
                 }
             )
 
-        except Exception:
+
+        except Exception as e:
             st.error(
-                "Something went wrong while generating your answer. "
-                "Please try again."
+                "Something went wrong while generating your answer."
             )
+            st.exception(e)
