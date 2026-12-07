@@ -7,21 +7,20 @@ from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 
 load_dotenv()
 
-from google import genai
-
 from langchain_openai import OpenAIEmbeddings
 from langchain.chat_models import init_chat_model
 from langchain.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 from langchain.agents import create_agent
-from graders import answer_grader, hallucination_grader
-from regeneration import regeneration_chain
+from graph.utils import extract_text
+from graph.graph import validation_graph
 
 from pathlib import Path
 
 
 BASE_DIR = Path(__file__).resolve().parent
-GRAPH_PATH = BASE_DIR / "graph.png"
+AGENT_GRAPH_PATH = BASE_DIR / "agent_graph.png"
+VALIDATION_GRAPH_PATH = BASE_DIR / "validation.png"
 
 RELEVANT_NUM = 3
 MAX_RETRIES = 1
@@ -117,37 +116,26 @@ agent = create_agent(
     checkpointer=checkpointer,
 )
 
-graph = agent.get_graph()
-png_data = graph.draw_mermaid_png()
-GRAPH_PATH.write_bytes(png_data)
-print(f"Graph saved to: {GRAPH_PATH}")
+# Agent graph
+agent_graph = agent.get_graph()
+
+(BASE_DIR / "agent_graph.png").write_bytes(
+    agent_graph.draw_mermaid_png()
+)
+
+
+# Validation graph
+validation_png = validation_graph.get_graph().draw_mermaid_png()
+
+(BASE_DIR / "validation_graph.png").write_bytes(
+    validation_png
+)
+print(f"Graph saved to: {AGENT_GRAPH_PATH}, {VALIDATION_GRAPH_PATH}")
 
 def clear_history(thread_id: str):
     """Clear conversation history for a thread."""
 
     checkpointer.delete_thread(thread_id)
-
-
-def extract_text(message: AIMessage) -> str:
-    content = message.content
-
-    if isinstance(content, str):
-        return content
-
-    if isinstance(content, list):
-        text_parts = []
-
-        for block in content:
-            if isinstance(block, dict):
-                if block.get("type") == "text":
-                    text_parts.append(block.get("text", ""))
-
-            elif isinstance(block, str):
-                text_parts.append(block)
-
-        return "\n".join(text_parts)
-
-    return str(content)
 
 
 def get_doc_metadata(doc):
@@ -342,114 +330,54 @@ def run_llm(query: str, thread_id: str, progress_callback=None) -> Dict[str, Any
 
     formatted_documents = format_documents(documents)
 
-    # VALIDATION LOOP
-    for attempt in range(MAX_RETRIES + 1):
-        update_progress(f"\n-- VALIDATION ATTEMPT {attempt + 1} --")
 
-        update_progress("-- CHECK HALLUCINATIONS --")
+    # VALIDATION GRAPH
+    update_progress("-- START VALIDATION GRAPH --")
 
-        hallucination_start = time.perf_counter()
+    validation_start = time.perf_counter()
 
-        hallucination_score = hallucination_grader.invoke(
-            {
-                "documents": formatted_documents,
-                "generation": answer
-            }
+    initial_state = {
+        "question": query,
+        "documents": formatted_documents,
+        "generation": answer,
+        "feedback": "",
+        "hallucination_passed": False,
+        "relevance_passed": False,
+        "validation_passed": False,
+        "retries": 0,
+        "max_retries": MAX_RETRIES
+    }
+
+    result = validation_graph.invoke(initial_state)
+
+    record_time(
+        "Validation graph execution",
+        validation_start
+    )
+
+    # Extract final state
+    answer = result["generation"]
+
+    grounded = result["validation_passed"]
+    retries = result["retries"]
+
+    if grounded:
+        update_progress("-- VALIDATION SUCCESS --")
+    else:
+        update_progress("-- MAXIMUM RETRIES REACHED --")
+
+        answer = (
+            "I couldn't generate a sufficiently reliable answer "
+            "based on the available resume documents."
         )
-
-        record_time(
-            "Hallucination grading",
-            hallucination_start
-        )
-
-        update_progress(
-            f"-- HALLUCINATION SCORE: {hallucination_score.binary_score} --"
-        )
-
-        if not hallucination_score.binary_score:
-            feedback = """
-            Your previous answer was not fully supported
-            by the retrieved documents.
-
-            Correct the answer using ONLY the retrieved
-            evidence. Remove unsupported claims.
-            """
-
-        else:
-            update_progress("-- CHECK ANSWER RELEVANCE --")
-
-            relevance_start = time.perf_counter()
-
-            answer_score = answer_grader.invoke(
-                {
-                    "question": query,
-                    "generation": answer
-                }
-            )
-
-            record_time(
-                "Answer relevance grading",
-                relevance_start
-            )
-
-            update_progress(
-                f"-- ANSWER SCORE: {answer_score.binary_score} --"
-            )
-
-            if answer_score.binary_score:
-                update_progress("-- VALIDATION SUCCESS --")
-
-                total_time = time.perf_counter() - pipeline_start
-
-                return {
-                    "answer": answer,
-                    "context": documents,
-                    "grounded": True,
-                    "retries": attempt,
-                    "timings": timings,
-                    "total_time": total_time
-                }
-
-            feedback = """
-            Your previous answer did not adequately
-            address the user's question.
-
-            Provide a complete and direct answer using
-            the retrieved evidence. Do not invent facts.
-            """
-
-        # CONDITIONAL REGENERATION
-        if attempt < MAX_RETRIES:
-            update_progress("-- VALIDATION FAILED. REGENERATING ANSWER... --")
-
-            regeneration_start = time.perf_counter()
-            response = regeneration_chain.invoke({
-                "question": query,
-                "previous_answer": answer,
-                "feedback": feedback,
-                "documents": formatted_documents
-            })
-
-
-            record_time(
-                "Answer regeneration",
-                regeneration_start
-            )
-
-            answer = extract_text(response)
-
-    update_progress("-- MAXIMUM RETRIES REACHED --")
 
     total_time = time.perf_counter() - pipeline_start
 
     return {
-        "answer": (
-            "I couldn't generate a sufficiently reliable answer "
-            "based on the available resume documents."
-        ),
+        "answer": answer,
         "context": documents,
-        "grounded": False,
-        "retries": MAX_RETRIES,
+        "grounded": grounded,
+        "retries": retries,
         "timings": timings,
         "total_time": total_time
     }

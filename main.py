@@ -103,16 +103,28 @@ with st.sidebar:
 
 
     st.subheader("RAG Architecture")
-    GRAPH_PATH = BASE_DIR / "graph.png"
+    AGENT_GRAPH_PATH = BASE_DIR / "agent_graph.png"
+    VALIDATION_GRAPH_PATH = BASE_DIR / "validation_graph.png"
 
-    if GRAPH_PATH.exists():
+
+    if AGENT_GRAPH_PATH.exists():
         st.image(
-            str(GRAPH_PATH),
-            caption="LangGraph RAG Workflow",
+            str(AGENT_GRAPH_PATH),
+            caption="Agentic Retrieval Workflow",
             width="stretch"
         )
     else:
-        st.warning("Graph visualization not found.")
+        st.warning("Agent Graph visualization not found.")
+
+
+    if VALIDATION_GRAPH_PATH.exists():
+        st.image(
+            str(VALIDATION_GRAPH_PATH),
+            caption="Answer Validation Workflow",
+            width="stretch"
+        )
+    else:
+        st.warning("Validation Graph visualization not found.")
     st.divider()
 
 
