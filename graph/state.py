@@ -1,8 +1,11 @@
 from typing import TypedDict
+from langchain_core.messages import BaseMessage
 
 
 class RAGState(TypedDict):
     question: str
+    chat_history: list[BaseMessage]
+
     documents: str
     generation: str
     feedback: str

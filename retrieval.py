@@ -107,13 +107,13 @@ Instructions:
    documents as evidence.
 """
 
-checkpointer = InMemorySaver()
+agent_checkpointer = InMemorySaver()
 
 agent = create_agent(
     model=llm,
     tools=[context_retrieval],
     system_prompt=system_prompt,
-    checkpointer=checkpointer,
+    checkpointer=agent_checkpointer,
 )
 
 # Agent graph
@@ -135,7 +135,7 @@ print(f"Graph saved to: {AGENT_GRAPH_PATH}, {VALIDATION_GRAPH_PATH}")
 def clear_history(thread_id: str):
     """Clear conversation history for a thread."""
 
-    checkpointer.delete_thread(thread_id)
+    agent_checkpointer.delete_thread(thread_id)
 
 
 def get_doc_metadata(doc):
@@ -290,13 +290,41 @@ def run_llm(query: str, thread_id: str, progress_callback=None) -> Dict[str, Any
     response = agent.get_state(config).values
     timings["Document retrieval"] = retrieval_elapsed
 
-
+    # Only previous conversation, excluding current turn
+    chat_history = [
+        message
+        for message in previous_state.values.get("messages", [])
+        if isinstance(message, HumanMessage)
+           or (
+                   isinstance(message, AIMessage)
+                   and not message.tool_calls
+           )
+    ]
     # Only inspect messages belonging to the current turn.
     current_messages = response["messages"][previous_count:]
 
     answer = get_final_answer(response["messages"])
 
     documents = get_retrieved_documents(current_messages)
+
+    def update_agent_answer(config, answer):
+        latest_state = agent.get_state(config)
+        messages = latest_state.values.get("messages", [])
+
+        for message in reversed(messages):
+            if isinstance(message, AIMessage) and not message.tool_calls:
+                corrected_message = AIMessage(
+                    content=answer,
+                    id=message.id
+                )
+
+                agent.update_state(
+                    config,
+                    {"messages": [corrected_message]}
+                )
+
+                return
+
 
     # CHECK RETRIEVAL
     was_retrieval_used = any(
@@ -318,11 +346,15 @@ def run_llm(query: str, thread_id: str, progress_callback=None) -> Dict[str, Any
     if not documents:
         update_progress("-- NO DOCUMENTS RETRIEVED --")
 
+        answer = (
+            "I couldn't find relevant information "
+            "in Daniel's resume or GitHub documents."
+        )
+
+        update_agent_answer(config, answer)
+
         return {
-            "answer": (
-                "I couldn't find relevant information "
-                "in Daniel's resume or GitHub documents."
-            ),
+            "answer": answer,
             "context": [],
             "grounded": False,
             "retries": 0
@@ -338,6 +370,7 @@ def run_llm(query: str, thread_id: str, progress_callback=None) -> Dict[str, Any
 
     initial_state = {
         "question": query,
+        "chat_history": chat_history,
         "documents": formatted_documents,
         "generation": answer,
         "feedback": "",
@@ -372,6 +405,9 @@ def run_llm(query: str, thread_id: str, progress_callback=None) -> Dict[str, Any
         )
 
     total_time = time.perf_counter() - pipeline_start
+
+    update_agent_answer(config, answer)
+
 
     return {
         "answer": answer,

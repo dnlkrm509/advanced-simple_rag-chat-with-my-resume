@@ -50,7 +50,10 @@ def grade_relevance(state: RAGState):
 
     return {
         "relevance_passed": score.binary_score,
-        "validation_passed": score.binary_score,
+        "validation_passed": (
+            state["hallucination_passed"]
+            and score.binary_score
+        ),
         "feedback": feedback
     }
 
@@ -61,6 +64,7 @@ def retry_check(state: RAGState):
 
 def regenerate(state: RAGState):
     response = regeneration_chain.invoke({
+        "chat_history": state.get("chat_history", []),
         "question": state["question"],
         "previous_answer": state["generation"],
         "feedback": state["feedback"],

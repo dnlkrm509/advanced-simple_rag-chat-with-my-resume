@@ -1,4 +1,7 @@
-from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.prompts import (
+    ChatPromptTemplate,
+    MessagesPlaceholder
+)
 from langchain.chat_models import init_chat_model
 
 # MODEL = "qwen3:8b" # ollama
@@ -7,6 +10,7 @@ MODEL = "openai/gpt-oss-120b" # groq
 # MODEL = "models/gemini-4-hydrogen"  # google_genai
 
 llm = init_chat_model(model=MODEL, model_provider="groq", max_tokens=1024)
+
 
 regeneration_prompt = ChatPromptTemplate.from_messages([
     (
@@ -19,12 +23,14 @@ regeneration_prompt = ChatPromptTemplate.from_messages([
 
         Instructions:
         - Answer the original question directly.
+        - Use conversation history to understand context.
         - Include relevant details from the documents.
         - Do not invent information.
         - If evidence is insufficient, say so.
         - Include source references where possible.
         """
     ),
+    MessagesPlaceholder(variable_name="chat_history"),
     (
         "human",
         """
