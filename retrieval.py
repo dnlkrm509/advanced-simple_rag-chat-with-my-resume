@@ -1,5 +1,6 @@
 import time
 from datetime import datetime
+import traceback
 from typing import Any, Dict
 from dotenv import load_dotenv
 from langchain_chroma import Chroma
@@ -14,13 +15,16 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langchain.agents import create_agent
 from graph.utils import extract_text
 from graph.graph import validation_graph
+from presentation.graph import presentation_graph
 
 from pathlib import Path
 
 
 BASE_DIR = Path(__file__).resolve().parent
+
 AGENT_GRAPH_PATH = BASE_DIR / "agent_graph.png"
-VALIDATION_GRAPH_PATH = BASE_DIR / "validation.png"
+VALIDATION_GRAPH_PATH = BASE_DIR / "validation_graph.png"
+PRESENTATION_GRAPH_PATH = BASE_DIR / "presentation_graph.png"
 
 RELEVANT_NUM = 3
 MAX_RETRIES = 1
@@ -105,6 +109,11 @@ Instructions:
 8. When asked to regenerate an answer, follow the latest
    correction instructions and use the available retrieved
    documents as evidence.
+   
+9. When the user requests a PowerPoint, presentation, or slides,
+   provide the information needed for the presentation.
+   Do not substitute a plain-text outline for the requested file.
+   The application handles actual PowerPoint generation separately.
 """
 
 agent_checkpointer = InMemorySaver()
@@ -205,7 +214,13 @@ def get_retrieved_documents(messages):
     return documents
 
 
-def run_llm(query: str, thread_id: str, progress_callback=None) -> Dict[str, Any]:
+def run_llm(
+        query: str,
+        thread_id: str,
+        progress_callback=None,
+        presentation_requested: bool = False,
+        presentation_request: str = ""
+) -> Dict[str, Any]:
     pipeline_start = time.perf_counter()
 
     timings = {}
@@ -394,20 +409,85 @@ def run_llm(query: str, thread_id: str, progress_callback=None) -> Dict[str, Any
     grounded = result["validation_passed"]
     retries = result["retries"]
 
+
+    presentation_path = None
+    presentation_error = None
+
     if grounded:
         update_progress("-- VALIDATION SUCCESS --")
-    else:
-        update_progress("-- MAXIMUM RETRIES REACHED --")
 
+        update_progress(
+            f"Presentation requested: {presentation_requested}"
+        )
+
+        if presentation_requested:
+            update_progress(
+                "-- START PRESENTATION GENERATION GRAPH --"
+            )
+
+            presentation_start = time.perf_counter()
+
+            presentation_state = {
+                "question": query,
+                "final_answer": answer,
+                "documents": formatted_documents,
+                "chat_history": chat_history,
+                "presentation_request": presentation_request or query,
+                "slide_count": 8,
+                "slide_plan": [],
+                "deck_title": "",
+                "deck_subtitle": "",
+                "output_path": "",
+                "presentation_valid": False,
+                "error": ""
+            }
+
+            try:
+                presentation_result = presentation_graph.invoke(
+                    presentation_state
+                )
+
+                if presentation_result.get("presentation_valid"):
+                    presentation_path = presentation_result.get(
+                        "output_path"
+                    )
+
+                    update_progress(
+                        "-- PRESENTATION GENERATED SUCCESSFULLY --"
+                    )
+                else:
+                    presentation_error = presentation_result.get(
+                        "error",
+                        "Presentation validation failed."
+                    )
+
+            except Exception as exc:
+                presentation_error = (
+                    f"{type(exc).__name__}: {exc}\n"
+                    f"{traceback.format_exc()}"
+                )
+
+                update_progress(
+                    f"-- PRESENTATION GENERATION FAILED: "
+                    f"{presentation_error} --"
+                )
+
+            finally:
+                timings["Presentation generation"] = (
+                    time.perf_counter() - presentation_start
+                )
+
+    else:
+        update_progress("-- VALIDATION FAILED --")
         answer = (
             "I couldn't generate a sufficiently reliable answer "
             "based on the available resume documents."
         )
 
-    total_time = time.perf_counter() - pipeline_start
 
     update_agent_answer(config, answer)
 
+    total_time = time.perf_counter() - pipeline_start
 
     return {
         "answer": answer,
@@ -415,14 +495,15 @@ def run_llm(query: str, thread_id: str, progress_callback=None) -> Dict[str, Any
         "grounded": grounded,
         "retries": retries,
         "timings": timings,
-        "total_time": total_time
+        "total_time": total_time,
+        "presentation_path": presentation_path,
+        "presentation_error": presentation_error
     }
 
 
 
 
 if __name__ == "__main__":
-
     result = run_llm(
         query="What AI project has been carried out?",
         thread_id="user123"

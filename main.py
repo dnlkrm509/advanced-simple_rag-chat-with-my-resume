@@ -1,7 +1,6 @@
-from typing import List, Dict, Any
+from typing import List, Any
 import streamlit as st
 import uuid
-
 from pathlib import Path
 
 from retrieval import run_llm, clear_history, get_doc_metadata
@@ -25,14 +24,38 @@ def _format_sources(context_docs: List[Any]) -> List[str]:
     return sources
 
 
+def is_presentation_request(prompt: str) -> bool:
+    prompt = prompt.lower()
+
+    presentation_terms = (
+        "powerpoint",
+        "power point",
+        "ppt",
+        "pptx",
+        "presentation",
+        "slides"
+    )
+
+    action_terms = (
+        "create",
+        "make",
+        "generate",
+        "build",
+        "turn",
+        "convert"
+    )
+
+    return (
+        any(term in prompt for term in presentation_terms)
+        and any(term in prompt for term in action_terms)
+    )
+
 
 
 st.set_page_config(page_title="Chat With Resume", layout="centered")
 
 st.title("Chat With Resume")
-
 st.subheader("AI Application Developer | Python · RAG · AWS · Full Stack")
-
 st.markdown("""
 I'm a developer focused on building **AI-powered applications using Python**,
 with experience in Retrieval-Augmented Generation (RAG), AWS, and full-stack
@@ -102,11 +125,14 @@ with st.sidebar:
     st.divider()
 
 
+
     st.subheader("RAG Architecture")
+
     AGENT_GRAPH_PATH = BASE_DIR / "agent_graph.png"
     VALIDATION_GRAPH_PATH = BASE_DIR / "validation_graph.png"
+    PRESENTATION_GRAPH_PATH = BASE_DIR / "presentation_graph.png"
 
-
+    # Agent graph
     if AGENT_GRAPH_PATH.exists():
         st.image(
             str(AGENT_GRAPH_PATH),
@@ -116,7 +142,9 @@ with st.sidebar:
     else:
         st.warning("Agent Graph visualization not found.")
 
+    st.divider()
 
+    # Validation graph
     if VALIDATION_GRAPH_PATH.exists():
         st.image(
             str(VALIDATION_GRAPH_PATH),
@@ -125,7 +153,22 @@ with st.sidebar:
         )
     else:
         st.warning("Validation Graph visualization not found.")
+
     st.divider()
+
+    # Presentation graph
+    if PRESENTATION_GRAPH_PATH.exists():
+        st.image(
+            str(PRESENTATION_GRAPH_PATH),
+            caption="PowerPoint Generation Workflow",
+            width="stretch"
+        )
+    else:
+        st.warning(
+            "Presentation Graph visualization not found."
+        )
+    st.divider()
+
 
 
     st.subheader("Connect")
@@ -223,10 +266,18 @@ if prompt:
                     progress_container.write(f"⏳ {message}")
 
 
+                presentation_requested = is_presentation_request(prompt)
+                st.write(
+                    "Presentation requested:",
+                    presentation_requested
+                )
+
                 response = run_llm(
                     prompt,
                     thread_id=st.session_state.thread_id,
-                    progress_callback=show_progress
+                    progress_callback=show_progress,
+                    presentation_requested=presentation_requested,
+                    presentation_request=prompt
                 )
 
                 status.update(
@@ -249,6 +300,9 @@ if prompt:
 
             grounded = response.get("grounded")
             retries = response.get("retries", 0)
+
+            presentation_path = response.get("presentation_path")
+            presentation_error = response.get("presentation_error")
 
 
             with st.expander("Performance Metrics"):
@@ -275,6 +329,36 @@ if prompt:
 
 
             if grounded is True:
+                if presentation_requested:
+                    if presentation_path:
+                        pptx_path = Path(presentation_path)
+
+                        if pptx_path.is_file():
+                            with open(pptx_path, "rb") as pptx_file:
+                                st.download_button(
+                                    label="📥 Download Daniel's Experience PowerPoint",
+                                    data=pptx_file.read(),
+                                    file_name="Daniel_Karimi_Experience.pptx",
+                                    mime=(
+                                        "application/vnd.openxmlformats-officedocument."
+                                        "presentationml.presentation"
+                                    ),
+                                    key=f"download_{pptx_path.stem}",
+                                    use_container_width=True
+                                )
+
+                        else:
+                            st.error("PowerPoint file does not exist.")
+
+                    elif presentation_error:
+                        st.error(
+                            f"PowerPoint generation failed: {presentation_error}"
+                        )
+
+                    else:
+                        st.warning("No PowerPoint was generated.")
+
+
                 st.success(f"Answer validated | Retries: {retries}")
 
                 with st.expander("AI Validation Details"):
@@ -284,13 +368,15 @@ if prompt:
             elif grounded is False:
                 st.warning("The answer could not pass validation.")
 
+
             st.session_state.chats.append(
                 {
                     "role": "assistant",
                     "content": answer,
                     "sources": sources,
                     "grounded": grounded,
-                    "retries": retries
+                    "retries": retries,
+                    "presentation_path": presentation_path
                 }
             )
 
